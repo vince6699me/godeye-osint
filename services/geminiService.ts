@@ -1,0 +1,143 @@
+import { GoogleGenAI, Type } from "@google/genai";
+import { AIAnalysisResult, ExecutionResult } from "../types";
+
+// NOTE: In a production environment, this should be handled via a backend proxy
+// to protect the API key. For this demo, we assume the environment variable is available.
+// The prompt instruction specifically says "Assume this variable is pre-configured".
+const apiKey = process.env.API_KEY || 'dummy-key-for-demo';
+
+const ai = new GoogleGenAI({ apiKey });
+
+export const analyzeOsintData = async (
+  toolName: string, 
+  data: any
+): Promise<AIAnalysisResult> => {
+  if (apiKey === 'dummy-key-for-demo') {
+     console.warn("Using dummy Gemini response because API_KEY is missing.");
+     return mockAnalysis(toolName);
+  }
+
+  try {
+    const prompt = `
+      You are an expert Cyber Intelligence Analyst. Analyze the following OSINT data collected by the tool "${toolName}".
+      
+      Data:
+      ${JSON.stringify(data, null, 2)}
+      
+      Provide a structured threat assessment.
+    `;
+
+    // Using gemini-2.5-flash for speed and efficiency on text tasks
+    const response = await ai.models.generateContent({
+      model: 'gemini-2.5-flash',
+      contents: prompt,
+      config: {
+        responseMimeType: "application/json",
+        responseSchema: {
+          type: Type.OBJECT,
+          properties: {
+            summary: { type: Type.STRING, description: "Executive summary of the findings." },
+            threatLevel: { type: Type.STRING, enum: ["low", "medium", "high", "critical"] },
+            keyFindings: { 
+              type: Type.ARRAY, 
+              items: { type: Type.STRING } 
+            },
+            recommendations: { 
+              type: Type.ARRAY, 
+              items: { type: Type.STRING } 
+            }
+          },
+          required: ["summary", "threatLevel", "keyFindings", "recommendations"]
+        }
+      }
+    });
+
+    const text = response.text;
+    if (!text) throw new Error("No response from Gemini");
+    
+    return JSON.parse(text) as AIAnalysisResult;
+
+  } catch (error) {
+    console.error("Gemini Analysis Failed:", error);
+    // Fallback to mock if API fails (or key is invalid)
+    return mockAnalysis(toolName);
+  }
+};
+
+export const generateConsolidatedReport = async (
+  results: ExecutionResult[]
+): Promise<string> => {
+  if (apiKey === 'dummy-key-for-demo') {
+     return mockReportSummary(results);
+  }
+
+  try {
+    const prompt = `
+      You are an expert Cyber Intelligence Analyst. You have been given a set of OSINT tool execution results for an investigation.
+      Consolidate these findings into a comprehensive executive summary report.
+      
+      Results:
+      ${JSON.stringify(results.map(r => ({ tool: r.toolId, input: r.input, output: r.output })), null, 2)}
+      
+      The report should include:
+      1. Executive Summary
+      2. Key Indicators & Evidence
+      3. Potential Risks
+      4. Recommended Next Steps
+
+      Format the output as Markdown.
+    `;
+
+    const response = await ai.models.generateContent({
+      model: 'gemini-2.5-flash',
+      contents: prompt,
+    });
+
+    return response.text || "Failed to generate report.";
+
+  } catch (error) {
+    console.error("Gemini Report Generation Failed:", error);
+    return mockReportSummary(results);
+  }
+};
+
+// Fallback mock for demonstration if API key is invalid/missing
+const mockAnalysis = (toolName: string): AIAnalysisResult => {
+  return {
+    summary: `Simulated analysis for ${toolName}. The target appears to have a significant digital footprint across multiple platforms.`,
+    threatLevel: 'medium',
+    keyFindings: [
+      'Multiple social media profiles identified with consistent username usage.',
+      'Potential exposure of personal email address in domain records.',
+      'No critical data breaches found in recent datasets.'
+    ],
+    recommendations: [
+      'Conduct a deeper dive into the identified GitHub repository for leaked secrets.',
+      'Verify if the exposed email is linked to any administrative accounts.',
+      'Monitor identified handles for new activity.'
+    ]
+  };
+};
+
+const mockReportSummary = (results: ExecutionResult[]): string => {
+  return `
+# OSINT Investigation Report
+**Date:** ${new Date().toLocaleDateString()}
+**Tools Executed:** ${results.length}
+
+## Executive Summary
+This report consolidates findings from ${results.map(r => r.toolId).join(', ')}. Initial analysis indicates a widespread digital footprint with potential security implications regarding information exposure.
+
+## Key Indicators
+- **Social Presence**: Verified accounts found on multiple major platforms.
+- **Data Exposure**: Contact information is publicly accessible.
+- **Vulnerabilities**: No direct credential leaks confirmed in this session, but pattern matching suggests high reuse.
+
+## Recommendations
+1. Implement stricter privacy settings on social platforms.
+2. Conduct a dedicated credential breach search.
+3. Monitor for impersonation attempts.
+
+*(Generated by Godeye Local Simulation)*
+  `;
+}

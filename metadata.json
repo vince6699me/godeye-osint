@@ -1,0 +1,5 @@
+{
+  "name": "Godeye OSINT Framework",
+  "description": "A modern, React-based OSINT framework dashboard designed for Kali Linux MCP integration. Features tool execution, result visualization, and AI-powered analysis.",
+  "requestFramePermissions": []
+}
